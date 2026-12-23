@@ -106,3 +106,12 @@
   - 线型 geom 的 `size=` → `linewidth=`（`geom_segment`、`geom_line`、`stat_summary(geom="line"/"smooth")`）。
 - 重新安装到 `rpy_v6` 与 `rpy`（`R CMD INSTALL --preclean`）；验证 `plot_ordering_genes` / `plot_cell_trajectory` / `plot_complex_cell_trajectory` / `plot_genes_*` 不再出现 qplot、element_line size、aes_string、line size、scale_y_log10 infinite 警告。
 - 注意：已打开的 R 会话需重启或 `detach("package:monocle", unload=TRUE); library(monocle)` 才会加载新版本。
+
+### 大规模数据 orderCells 溢出/内存修复（2026-12-24）
+- **问题**：90,346 cells 时 `orderCells` 在 `project2MST` 的 `as.matrix(dist(t(P)))` 报 `In size * size : 整数上溢产生了NA` / `seq.int(): 'to' must be a finite number`；R 4.5 的 `as.matrix.dist` 用 `Size * Size` 整数乘法（n > 46340 溢出），且原实现会构造 n×n 距离矩阵与完全图 MST，90k 细胞内存不可行。
+- **新增 `build_2d_mst(coords, add_min_dist)`**（`R/order_cells.R`）：对 2D 投影点去重后用 `geometry::delaunayn`（缺失时依次回退 `deldir`、kNN）构建 Delaunay 边并求 igraph MST；重复点用「最小正值距离」连到代表点；共线/全同/两点均有专门处理；不构造 n×n 矩阵。
+  - `DESCRIPTION` Suggests 增加 `geometry`、`deldir`；`rpy_v6` 增补复制 `geometry`、`magic`、`lpSolve`、`linprog`。
+- **`project2MST`**：`nrow(P)==2 && ncol(P) > getOption("monocle.large_mst_threshold", 10000)` 时走 `build_2d_mst` 快路径（不写 n×n `cellPairwiseDistances`）；小数据保持原路径。
+- **`extract_ddrtree_ordering`**：优先用 MST 边权重（`E(dp_mst)$weight`）替代 `cellPairwiseDistances` 矩阵查表；节点数取顶点数；循环按顶点 id 索引，避免大数据按名字索引过慢。
+- **`select_root_cell`**：`root_state` 分支对 >阈值 的 2D 细胞坐标同样用 `build_2d_mst`，避免再触发 `dist` 溢出。
+- **验证**：`build_2d_mst` 与暴力 MST 在随机/Y 形+重复/共线/全同/两点数据上总权重一致；60 细胞数据强制快路径与原始路径的 MST 边集、权重、`Pseudotime`、`State` 完全一致（含 `root_state`）；90k 点构树约 2.3s。

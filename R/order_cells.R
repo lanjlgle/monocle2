@@ -898,21 +898,33 @@ ica_helper <- function(X, n.comp, alg.typ = c("parallel", "deflation"), fun = c(
 extract_ddrtree_ordering <- function(cds, root_cell, verbose=T)
 {
 
-  dp <- cellPairwiseDistances(cds)
   dp_mst <- minSpanningTree(cds)
+  vertex_names <- igraph::V(dp_mst)$name
+  n_nodes <- length(vertex_names)
 
   curr_state <- 1
 
   res <- list(subtree = dp_mst, root = root_cell)
 
-  states = rep(1, ncol(dp))
-  names(states) <- V(dp_mst)$name
+  states <- rep(1, n_nodes)
+  pseudotimes <- rep(0, n_nodes)
+  parents <- rep(NA_character_, n_nodes)
 
-  pseudotimes = rep(0, ncol(dp))
-  names(pseudotimes) <- V(dp_mst)$name
-
-  parents = rep(NA, ncol(dp))
-  names(parents) <- V(dp_mst)$name
+  mst_weights <- igraph::edge_attr(dp_mst, "weight")
+  use_edge_weights <- !is.null(mst_weights) &&
+    length(mst_weights) == igraph::ecount(dp_mst) &&
+    igraph::ecount(dp_mst) == n_nodes - 1
+  if (use_edge_weights) {
+    el <- igraph::ends(dp_mst, igraph::E(dp_mst), names = TRUE)
+    weight_env <- new.env(hash = TRUE, parent = emptyenv())
+    for (k in seq_len(nrow(el))) {
+      weight_env[[paste(el[k, 1], el[k, 2], sep = "\r")]] <- mst_weights[k]
+      weight_env[[paste(el[k, 2], el[k, 1], sep = "\r")]] <- mst_weights[k]
+    }
+    dp <- NULL
+  } else {
+    dp <- cellPairwiseDistances(cds)
+  }
 
   mst_traversal <- dfs(dp_mst,
                        root=root_cell,
@@ -921,31 +933,41 @@ extract_ddrtree_ordering <- function(cds, root_cell, verbose=T)
                        parent=TRUE)
   mst_traversal$parent <- as.numeric(mst_traversal$parent)
   curr_state <- 1
+  node_degrees <- igraph::degree(dp_mst)
 
   for (i in 1:length(mst_traversal$order)){
-    curr_node = mst_traversal$order[i]
-    curr_node_name = V(dp_mst)[curr_node]$name
+    curr_node <- mst_traversal$order[i]
+    curr_node_name <- vertex_names[curr_node]
+    parent_node_name <- NA_character_
 
     if (is.na(mst_traversal$parent[curr_node]) == FALSE){
-      parent_node = mst_traversal$parent[curr_node]
-      parent_node_name = V(dp_mst)[parent_node]$name
-      parent_node_pseudotime = pseudotimes[parent_node_name]
-      parent_node_state = states[parent_node_name]
-      curr_node_pseudotime = parent_node_pseudotime + dp[curr_node_name, parent_node_name]
-      if (degree(dp_mst, v=parent_node_name) > 2){
+      parent_node <- mst_traversal$parent[curr_node]
+      parent_node_name <- vertex_names[parent_node]
+      parent_node_pseudotime <- pseudotimes[parent_node]
+      if (use_edge_weights) {
+        edge_w <- weight_env[[paste(curr_node_name, parent_node_name, sep = "\r")]]
+        if (is.null(edge_w)) {
+          edge_w <- dp[curr_node_name, parent_node_name]
+        }
+      } else {
+        edge_w <- dp[curr_node_name, parent_node_name]
+      }
+      curr_node_pseudotime <- parent_node_pseudotime + edge_w
+      if (node_degrees[parent_node] > 2){
         curr_state <- curr_state + 1
       }
     }else{
-      parent_node = NA
-      parent_node_name = NA
-      curr_node_pseudotime = 0
+      curr_node_pseudotime <- 0
     }
 
-    curr_node_state = curr_state
-    pseudotimes[curr_node_name] <- curr_node_pseudotime
-    states[curr_node_name] <- curr_node_state
-    parents[curr_node_name] <- parent_node_name
+    pseudotimes[curr_node] <- curr_node_pseudotime
+    states[curr_node] <- curr_state
+    parents[curr_node] <- parent_node_name
   }
+
+  names(states) <- vertex_names
+  names(pseudotimes) <- vertex_names
+  names(parents) <- vertex_names
 
   ordering_df <- data.frame(sample_name = names(states),
                             cell_state = factor(states),
@@ -970,9 +992,15 @@ select_root_cell <- function(cds, root_state=NULL, reverse=FALSE){
     }
 
     # build a local MST to find a good root cell for this state
-    dp <- as.matrix(dist(t(reducedDimS(cds)[,row.names(root_cell_candidates)])))
-    gp <- graph.adjacency(dp, mode = "undirected", weighted = TRUE)
-    dp_mst <- minimum.spanning.tree(gp)
+    root_coords <- reducedDimS(cds)[, row.names(root_cell_candidates), drop = FALSE]
+    mst_threshold <- getOption("monocle.large_mst_threshold", 10000)
+    if (nrow(root_coords) == 2 && ncol(root_coords) > mst_threshold) {
+      dp_mst <- build_2d_mst(root_coords, add_min_dist = FALSE)
+    } else {
+      dp <- as.matrix(dist(t(root_coords)))
+      gp <- graph.adjacency(dp, mode = "undirected", weighted = TRUE)
+      dp_mst <- minimum.spanning.tree(gp)
+    }
 
     # Make sure to use the real MST here
     tip_leaves <- names(which(degree(minSpanningTree(cds)) == 1))
@@ -1579,6 +1607,153 @@ findNearestPointOnMST <- function(cds){
   cds
 }
 
+# Build a Euclidean MST from 2D coordinates without constructing an n x n
+# distance matrix. Used for large CellDataSet objects where dist/as.matrix.dist
+# overflows or requires excessive memory.
+build_2d_mst <- function(coords, add_min_dist = TRUE) {
+  cell_names <- colnames(coords)
+  n <- ncol(coords)
+  if (is.null(cell_names)) cell_names <- as.character(seq_len(n))
+  pts <- t(coords)
+  if (ncol(pts) != 2) {
+    stop("build_2d_mst requires 2D coordinates")
+  }
+  keys <- sprintf("%.17g\r%.17g", pts[, 1], pts[, 2])
+  first_idx <- which(!duplicated(keys))
+  uid <- match(keys, keys[first_idx])
+  U <- pts[first_idx, , drop = FALSE]
+  m <- nrow(U)
+
+  if (m > 1) {
+    nn <- RANN::nn2(U, U, k = 2)$nn.dists[, 2]
+    pos <- nn[nn > 0]
+    min_dist <- if (length(pos) > 0) min(pos) else 1e-10
+  } else {
+    min_dist <- 1e-10
+  }
+
+  if (m == 1) {
+    if (n > 1) {
+      el <- data.frame(from = rep(cell_names[first_idx[1]], n - 1),
+                       to = cell_names[-first_idx[1]],
+                       weight = rep(if (add_min_dist) min_dist else 0, n - 1),
+                       stringsAsFactors = FALSE)
+    } else {
+      el <- data.frame(from = character(0), to = character(0),
+                       weight = numeric(0), stringsAsFactors = FALSE)
+    }
+    return(igraph::graph_from_data_frame(el, directed = FALSE,
+                                         vertices = data.frame(name = cell_names,
+                                                               stringsAsFactors = FALSE)))
+  }
+
+  if ("mst" %in% getNamespaceExports("igraph")) {
+    mst_fun <- igraph::mst
+  } else {
+    mst_fun <- igraph::minimum.spanning.tree
+  }
+
+  make_mst <- function(e) {
+    if (is.null(e) || nrow(e) < m - 1) return(NULL)
+    d <- sqrt(rowSums((U[e[, 1], , drop = FALSE] - U[e[, 2], , drop = FALSE])^2))
+    g <- igraph::graph_from_data_frame(
+      data.frame(from = e[, 1], to = e[, 2], weight = d),
+      directed = FALSE,
+      vertices = data.frame(name = seq_len(m))
+    )
+    mst <- mst_fun(g)
+    if (igraph::ecount(mst) == m - 1) mst else NULL
+  }
+
+  tri_to_edges <- function(tri) {
+    if (is.null(tri) || nrow(tri) == 0) return(NULL)
+    e <- rbind(tri[, c(1, 2), drop = FALSE],
+               tri[, c(2, 3), drop = FALSE],
+               tri[, c(3, 1), drop = FALSE])
+    e <- e[e[, 1] != e[, 2], , drop = FALSE]
+    if (nrow(e) == 0) return(NULL)
+    a <- pmin(e[, 1], e[, 2])
+    b <- pmax(e[, 1], e[, 2])
+    keep <- !duplicated(a * (as.numeric(m) + 1) + b)
+    cbind(a[keep], b[keep], drop = FALSE)
+  }
+
+  mst_unique <- NULL
+  if (m == 2) {
+    mst_unique <- make_mst(matrix(c(1L, 2L), ncol = 2))
+  } else {
+    centered <- sweep(U, 2, colMeans(U))
+    sv <- tryCatch(svd(centered), error = function(e) NULL)
+    is_collinear <- !is.null(sv) &&
+      (length(sv$d) < 2 || sv$d[2] <= 1e-12 * max(sv$d))
+    if (is_collinear) {
+      proj <- as.vector(centered %*% sv$v[, 1])
+      ord <- order(proj)
+      mst_unique <- make_mst(cbind(ord[-length(ord)], ord[-1]))
+    } else {
+      if (requireNamespace("geometry", quietly = TRUE)) {
+        mst_unique <- make_mst(tri_to_edges(
+          tryCatch(geometry::delaunayn(U), error = function(e) NULL)))
+        if (is.null(mst_unique)) {
+          mst_unique <- make_mst(tri_to_edges(
+            tryCatch(geometry::delaunayn(U, options = "QJ"),
+                     error = function(e) NULL)))
+        }
+      }
+      if (is.null(mst_unique) && requireNamespace("deldir", quietly = TRUE)) {
+        dd <- tryCatch(deldir::deldir(U[, 1], U[, 2], suppressMsge = TRUE),
+                       error = function(e) NULL)
+        if (!is.null(dd) && !is.null(dd$delsgs) && nrow(dd$delsgs) > 0) {
+          a <- pmin(dd$delsgs$ind1, dd$delsgs$ind2)
+          b <- pmax(dd$delsgs$ind1, dd$delsgs$ind2)
+          keep <- !duplicated(a * (as.numeric(m) + 1) + b)
+          mst_unique <- make_mst(cbind(a[keep], b[keep], drop = FALSE))
+        }
+      }
+      if (is.null(mst_unique)) {
+        for (k in c(10L, 20L, 50L, 100L)) {
+          kk <- min(k, m)
+          nn <- RANN::nn2(U, U, k = kk)$nn.idx
+          e <- do.call(rbind, lapply(seq_len(ncol(nn)), function(j) {
+            cbind(seq_len(m), nn[, j])
+          }))
+          e <- e[e[, 1] != e[, 2], , drop = FALSE]
+          a <- pmin(e[, 1], e[, 2])
+          b <- pmax(e[, 1], e[, 2])
+          keep <- !duplicated(a * (as.numeric(m) + 1) + b)
+          mst_unique <- make_mst(cbind(a[keep], b[keep], drop = FALSE))
+          if (!is.null(mst_unique)) break
+        }
+      }
+    }
+  }
+  if (is.null(mst_unique)) {
+    stop("Failed to construct Euclidean MST from projected cell coordinates")
+  }
+
+  el_u <- igraph::ends(mst_unique, igraph::E(mst_unique), names = FALSE)
+  w_u <- igraph::edge_attr(mst_unique, "weight")
+  el <- data.frame(from = cell_names[first_idx[el_u[, 1]]],
+                   to = cell_names[first_idx[el_u[, 2]]],
+                   weight = w_u + if (add_min_dist) min_dist else 0,
+                   stringsAsFactors = FALSE)
+
+  rep_idx_per_cell <- first_idx[uid]
+  dup_cells <- which(rep_idx_per_cell != seq_len(n))
+  if (length(dup_cells) > 0) {
+    dup_el <- data.frame(from = cell_names[rep_idx_per_cell[dup_cells]],
+                         to = cell_names[dup_cells],
+                         weight = rep(if (add_min_dist) min_dist else 0,
+                                      length(dup_cells)),
+                         stringsAsFactors = FALSE)
+    el <- rbind(el, dup_el)
+  }
+
+  igraph::graph_from_data_frame(el, directed = FALSE,
+                                vertices = data.frame(name = cell_names,
+                                                      stringsAsFactors = FALSE))
+}
+
 #' @importFrom igraph graph.adjacency V
 #' @importFrom stats dist
 project2MST <- function(cds, Projection_Method){
@@ -1628,17 +1803,22 @@ project2MST <- function(cds, Projection_Method){
   colnames(P) <- colnames(Z)
 
   #reducedDimK(cds) <- P
-  dp <- as.matrix(dist(t(P)))
-  #dp <- as.matrix(dist(t(reducedDimS(cds))))
+  mst_threshold <- getOption("monocle.large_mst_threshold", 10000)
+  if (nrow(P) == 2 && ncol(P) > mst_threshold) {
+    dp_mst <- build_2d_mst(P, add_min_dist = TRUE)
+  } else {
+    dp <- as.matrix(dist(t(P)))
+    #dp <- as.matrix(dist(t(reducedDimS(cds))))
 
-  min_dist = min(dp[dp!=0])
-  #dp[dp == 0] <- min_dist
-  dp <- dp + min_dist #to avoid exact Pseudotime for a lot cells
-  diag(dp) <- 0
+    min_dist = min(dp[dp!=0])
+    #dp[dp == 0] <- min_dist
+    dp <- dp + min_dist #to avoid exact Pseudotime for a lot cells
+    diag(dp) <- 0
 
-  cellPairwiseDistances(cds) <- dp
-  gp <- graph.adjacency(dp, mode = "undirected", weighted = TRUE)
-  dp_mst <- minimum.spanning.tree(gp)
+    cellPairwiseDistances(cds) <- dp
+    gp <- graph.adjacency(dp, mode = "undirected", weighted = TRUE)
+    dp_mst <- minimum.spanning.tree(gp)
+  }
 
   cds@auxOrderingData[["DDRTree"]]$pr_graph_cell_proj_tree <- dp_mst
   cds@auxOrderingData[["DDRTree"]]$pr_graph_cell_proj_dist <- P #dp, P projection point not output
