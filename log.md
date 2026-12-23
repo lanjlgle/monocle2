@@ -97,3 +97,12 @@
   - `R/order_cells.R` 的 `project2MST`：`if (class(projection) != 'matrix')` → `if (!is.matrix(projection))`。
   - `R/BEAM.R` 的 `buildBranchCellDataSet`：入口加 `progenitor_method <- match.arg(progenitor_method)`（默认 `c('sequential_split','duplicate')` 导致 `if (progenitor_method == ...)` 条件长度 > 1）。
 - **验证（rpy_v6，200 基因 × 60 细胞 `dgCMatrix` 模拟数据）**：`newCellDataSet` → `estimateSizeFactors` → `estimateDispersions` → `dispersionTable` → `setOrderingFilter` → `reduceDimension` → `orderCells` → `plot_cell_trajectory` / `plot_complex_cell_trajectory` / `plot_genes_in_pseudotime` / `plot_genes_jitter` / `plot_ordering_genes` / `differentialGeneTest`（cores=1,2）/ `plot_pseudotime_heatmap` / `BEAM` / `plot_genes_branched_pseudotime` / `plot_genes_branched_heatmap` 全部通过（仅余 ggplot2/igraph 弃用警告）。
+
+### 绘图 ggplot2 弃用警告清理（2026-12-24）
+- 修改 `R/plotting.R`：
+  - `monocle_theme_opts`：`element_line(size=0.25)` → `linewidth=0.25`。
+  - `plot_ordering_genes` / `plot_rho_delta` / `plot_pc_variance_explained`：`qplot()` → `ggplot() + geom_point()`；`plot_ordering_genes` 对 `dispersion_empirical <= 0` 取「最小正值 / 10」作为下限，避免 `scale_*_log10()` 产生 `-Inf` 警告。
+  - 全部 `aes_string(...)` → `aes(...)`（动态列名用 `.data[[col]]`；`plot_complex_cell_trajectory` 对数值型 `color_by` 预计算 `.monocle_color_by = log10(x + 0.1)`）。
+  - 线型 geom 的 `size=` → `linewidth=`（`geom_segment`、`geom_line`、`stat_summary(geom="line"/"smooth")`）。
+- 重新安装到 `rpy_v6` 与 `rpy`（`R CMD INSTALL --preclean`）；验证 `plot_ordering_genes` / `plot_cell_trajectory` / `plot_complex_cell_trajectory` / `plot_genes_*` 不再出现 qplot、element_line size、aes_string、line size、scale_y_log10 infinite 警告。
+- 注意：已打开的 R 会话需重启或 `detach("package:monocle", unload=TRUE); library(monocle)` 才会加载新版本。

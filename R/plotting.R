@@ -6,8 +6,8 @@ monocle_theme_opts <- function()
 {
     theme(strip.background = element_rect(colour = 'white', fill = 'white')) +
     theme(panel.border = element_blank()) +
-    theme(axis.line.x = element_line(size=0.25, color="black")) +
-    theme(axis.line.y = element_line(size=0.25, color="black")) +
+    theme(axis.line.x = element_line(linewidth=0.25, color="black")) +
+    theme(axis.line.y = element_line(linewidth=0.25, color="black")) +
     theme(panel.grid.minor.x = element_blank(), panel.grid.minor.y = element_blank()) +
     theme(panel.grid.major.x = element_blank(), panel.grid.major.y = element_blank()) + 
     theme(panel.background = element_rect(fill='white')) +
@@ -161,7 +161,7 @@ plot_cell_trajectory <- function(cds,
     g <- ggplot(data=data_df, aes(x=data_dim_1, y=data_dim_2)) 
   }
   if (show_tree){
-    g <- g + geom_segment(aes_string(x="source_prin_graph_dim_1", y="source_prin_graph_dim_2", xend="target_prin_graph_dim_1", yend="target_prin_graph_dim_2"), size=cell_link_size, linetype="solid", na.rm=TRUE, data=edge_df)
+    g <- g + geom_segment(aes(x=source_prin_graph_dim_1, y=source_prin_graph_dim_2, xend=target_prin_graph_dim_1, yend=target_prin_graph_dim_2), linewidth=cell_link_size, linetype="solid", na.rm=TRUE, data=edge_df)
   }
   
   # FIXME: setting size here overrides the marker expression funtionality. 
@@ -170,13 +170,13 @@ plot_cell_trajectory <- function(cds,
     if(use_color_gradient) {
       # g <- g + geom_point(aes_string(color = color_by), na.rm = TRUE)
     } else {
-      g <- g + geom_point(aes_string(color = color_by), na.rm = TRUE)
+      g <- g + geom_point(aes(color = .data[[color_by]]), na.rm = TRUE)
     }
   }else {
     if(use_color_gradient) {
       # g <- g + geom_point(aes_string(color = color_by), na.rm = TRUE)
     } else {
-      g <- g + geom_point(aes_string(color = color_by), size=I(cell_size), na.rm = TRUE)
+      g <- g + geom_point(aes(color = .data[[color_by]]), size=I(cell_size), na.rm = TRUE)
     }
   }
   
@@ -188,9 +188,9 @@ plot_cell_trajectory <- function(cds,
       mutate(branch_point_idx = seq_len(n()))
     
     g <- g +
-      geom_point(aes_string(x="prin_graph_dim_1", y="prin_graph_dim_2"),
+      geom_point(aes(x=prin_graph_dim_1, y=prin_graph_dim_2),
                  size=5, na.rm=TRUE, branch_point_df) +
-      geom_text(aes_string(x="prin_graph_dim_1", y="prin_graph_dim_2", label="branch_point_idx"),
+      geom_text(aes(x=prin_graph_dim_1, y=prin_graph_dim_2, label=branch_point_idx),
                 size=4, color="white", na.rm=TRUE, branch_point_df)
   }
   if (show_cell_names){
@@ -372,9 +372,9 @@ plot_genes_violin <- function (cds_subset, grouping = "State", min_expr = NULL, 
     cds_exprs$feature_label = factor(cds_exprs$feature_label, 
                                      levels = panel_order)
   }
-  q = ggplot(aes_string(x = grouping, y = "expression"), data = cds_exprs)
+  q = ggplot(aes(x = .data[[grouping]], y = expression), data = cds_exprs)
   if (is.null(color_by) == FALSE) {
-    q = q + geom_violin(aes_string(fill = color_by))
+    q = q + geom_violin(aes(fill = .data[[color_by]]))
   }
   else {
     q = q + geom_violin()
@@ -382,9 +382,9 @@ plot_genes_violin <- function (cds_subset, grouping = "State", min_expr = NULL, 
   if (plot_trend == TRUE) {
     q = q + stat_summary(fun.data = "mean_cl_boot", 
                          size = 0.2)
-    q = q + stat_summary(aes_string(x = grouping, y = "expression", 
-                                    group = color_by), fun.data = "mean_cl_boot", 
-                         size = 0.2, geom = "line")
+    q = q + stat_summary(aes(x = .data[[grouping]], y = expression, 
+                             group = .data[[color_by]]), fun.data = "mean_cl_boot", 
+                         linewidth = 0.2, geom = "line")
   }
   q = q + facet_wrap(~feature_label, nrow = nrow, 
                      ncol = ncol, scales = "free_y")
@@ -500,16 +500,16 @@ plot_genes_jitter <- function(cds_subset,
     cds_exprs$feature_label <- factor(cds_exprs$feature_label, levels=panel_order)
   }
   
-  q <- ggplot(aes_string(x=grouping, y="expression"), data=cds_exprs) 
+  q <- ggplot(aes(x=.data[[grouping]], y=expression), data=cds_exprs) 
   
   if (is.null(color_by) == FALSE){
-    q <- q + geom_jitter(aes_string(color=color_by), size=I(cell_size))
+    q <- q + geom_jitter(aes(color=.data[[color_by]]), size=I(cell_size))
   }else{
     q <- q + geom_jitter(size=I(cell_size))
   }
   if (plot_trend == TRUE){
-    q <- q + stat_summary(aes_string(color=color_by), fun.data = "mean_cl_boot", size=0.35)
-    q <- q + stat_summary(aes_string(x=grouping, y="expression", color=color_by, group=color_by), fun.data = "mean_cl_boot", size=0.35, geom="line")
+    q <- q + stat_summary(aes(color=.data[[color_by]]), fun.data = "mean_cl_boot", size=0.35)
+    q <- q + stat_summary(aes(x=.data[[grouping]], y=expression, color=.data[[color_by]], group=.data[[color_by]]), fun.data = "mean_cl_boot", linewidth=0.35, geom="line")
   }
   
   q <- q + scale_y_log10() + facet_wrap(~feature_label, nrow=nrow, ncol=ncol, scales="free_y")
@@ -623,12 +623,12 @@ plot_genes_positive_cells <- function(cds_subset,
   #print (head(marker_counts))
   if (plot_as_fraction){
     marker_counts$target_fraction <- marker_counts$target_fraction * 100
-    qp <- ggplot(aes_string(x=grouping, y="target_fraction", fill=grouping), data=marker_counts) +
+    qp <- ggplot(aes(x=.data[[grouping]], y=target_fraction, fill=.data[[grouping]]), data=marker_counts) +
       ylab("Cells (percent)")
     if (is.null(plot_limits) == FALSE)
       qp <- qp + scale_y_continuous(limits=plot_limits) 
   }else{
-    qp <- ggplot(aes_string(x=grouping, y="target", fill=grouping), data=marker_counts) +
+    qp <- ggplot(aes(x=.data[[grouping]], y=target, fill=.data[[grouping]]), data=marker_counts) +
       ylab("Cells")
   }
   
@@ -756,7 +756,7 @@ plot_genes_in_pseudotime <-function(cds_subset,
     }
     q <- ggplot(aes(Pseudotime, expression), data = cds_exprs)
     if (is.null(color_by) == FALSE) {
-        q <- q + geom_point(aes_string(color = color_by), size = I(cell_size), position=position_jitter(horizontal_jitter, vertical_jitter))
+        q <- q + geom_point(aes(color = .data[[color_by]]), size = I(cell_size), position=position_jitter(horizontal_jitter, vertical_jitter))
     }
     else {
         q <- q + geom_point(size = I(cell_size), position=position_jitter(horizontal_jitter, vertical_jitter))
@@ -848,7 +848,7 @@ plot_clusters<-function(cds,
   if (drawSummary) {
     c <- c + stat_summary(aes(x = Pseudotime, y = value, group = 1),
                           fun.data = sumFun, color = "red",
-                          alpha = 0.2, size = 0.5, geom = "smooth")
+                          alpha = 0.2, linewidth = 0.5, geom = "smooth")
   }
   
   #cluster_medians <- subset(m.melt, ids %in% clustering$medoids)
@@ -1458,7 +1458,7 @@ plot_genes_branched_pseudotime <- function (cds,
   #                       color = "black", linetype = "longdash")
   # }
   if (is.null(color_by) == FALSE) {
-    q <- q + geom_point(aes_string(color = color_by), size = I(cell_size))
+    q <- q + geom_point(aes(color = .data[[color_by]]), size = I(cell_size))
   }
   if (is.null(reducedModelFormulaStr) == FALSE)
     q <- q + scale_y_log10() + facet_wrap(~feature_label +
@@ -1469,12 +1469,12 @@ plot_genes_branched_pseudotime <- function (cds,
     q <- q + stat_smooth(aes(fill = Branch, color = Branch),
                          method = "loess")
   else if (method == "fitting") {
-    q <- q + geom_line(aes_string(x = "Pseudotime", y = "full_model_expectation",
-                                  linetype = "Branch"), data = cds_exprs) #+ scale_color_manual(name = "Type", values = c(colour_cell, colour), labels = c("Pre-branch", "AT1", "AT2", "AT1", "AT2")
+    q <- q + geom_line(aes(x = Pseudotime, y = full_model_expectation,
+                           linetype = Branch), data = cds_exprs) #+ scale_color_manual(name = "Type", values = c(colour_cell, colour), labels = c("Pre-branch", "AT1", "AT2", "AT1", "AT2")
   }
   
   if(!is.null(reducedModelFormulaStr)) {
-    q <- q + geom_line(aes_string(x = "Pseudotime", y = "reduced_model_expectation"),
+    q <- q + geom_line(aes(x = Pseudotime, y = reduced_model_expectation),
                        color = 'black', linetype = 2, data =  cds_exprs)   
   }
   
@@ -1896,8 +1896,15 @@ plot_ordering_genes <- function(cds){
   gene_id <- NA
   ordering_genes <- row.names(subset(fData(cds), use_for_ordering == TRUE))
   
-  g <- qplot(mean_expression, dispersion_empirical, data=disp_table, log="xy", color=I("darkgrey")) + 
-    geom_line(aes(y=dispersion_fit), color="red") 
+  # avoid log10(0) = -Inf warning and dropped points on the log-scaled dispersion plot
+  pos_disp <- disp_table$dispersion_empirical[disp_table$dispersion_empirical > 0]
+  disp_floor <- if (length(pos_disp) > 0) min(pos_disp) / 10 else 1e-10
+  disp_table$dispersion_empirical[disp_table$dispersion_empirical <= 0] <- disp_floor
+
+  g <- ggplot(disp_table, aes(x=mean_expression, y=dispersion_empirical)) +
+    geom_point(color="darkgrey") +
+    geom_line(aes(y=dispersion_fit), color="red") +
+    scale_x_log10() + scale_y_log10()
   if (length(ordering_genes) > 0){
     g <- g + geom_point(aes(mean_expression, dispersion_empirical), 
                         data=subset(disp_table, gene_id %in% ordering_genes), color="black")
@@ -2006,7 +2013,7 @@ plot_cell_clusters <- function(cds,
     g <- g + geom_point(aes(color=log10(value + 0.1)), size=I(cell_size), na.rm = TRUE) + 
       scale_color_viridis(name = paste0("log10(value + 0.1)"), ...)
   }else {
-    g <- g + geom_point(aes_string(color = color_by), size=I(cell_size), na.rm = TRUE)
+    g <- g + geom_point(aes(color = .data[[color_by]]), size=I(cell_size), na.rm = TRUE)
   }
   
   g <- g + 
@@ -2055,7 +2062,8 @@ plot_rho_delta <- function(cds, rho_threshold = NULL, delta_threshold = NULL){
 
     df <- data.frame(rho = pData(cds)$rho, delta = pData(cds)$delta, peaks = peaks)
 
-    g <- qplot(rho, delta, data = df, alpha = I(0.5), color = peaks) +  monocle_theme_opts() + 
+    g <- ggplot(df, aes(x = rho, y = delta, color = peaks)) +
+      geom_point(alpha = 0.5) + monocle_theme_opts() + 
       theme(legend.position="top", legend.key.height=grid::unit(0.35, "in")) +
       scale_color_manual(values=c("grey","black")) + 
       theme(legend.key = element_blank()) +
@@ -2149,7 +2157,9 @@ plot_pc_variance_explained <- function(cds,
     # prop_varex <- pr_var/sum(pr_var)
   }
   
-  p <- qplot(1:length(prop_varex), prop_varex, alpha = I(0.5)) +  monocle_theme_opts() + 
+  var_df <- data.frame(component = seq_along(prop_varex), prop_varex = prop_varex)
+  p <- ggplot(var_df, aes(x = component, y = prop_varex)) +
+    geom_point(alpha = 0.5) + monocle_theme_opts() + 
     theme(legend.position="top", legend.key.height=grid::unit(0.35, "in")) +
     theme(panel.background = element_rect(fill='white')) + xlab('components') + 
     ylab('Variance explained \n by each component')
@@ -2330,6 +2340,9 @@ plot_complex_cell_trajectory <- function(cds,
       markers_exprs$feature_label[is.na(markers_exprs$feature_label)] <- markers_exprs$Var1
     }
   }
+  if (is.numeric(data_df[[color_by]])) {
+    data_df$.monocle_color_by <- log10(data_df[[color_by]] + 0.1)
+  }
   if (is.null(markers_exprs) == FALSE && nrow(markers_exprs) > 0){
     data_df <- merge(data_df, markers_exprs, by.x="sample_name", by.y="cell_id")
     #print (head(edge_df))
@@ -2338,24 +2351,24 @@ plot_complex_cell_trajectory <- function(cds,
     g <- ggplot(data=data_df, aes(x=data_dim_1, y=data_dim_2)) 
   }
   if (show_tree){
-    g <- g + geom_segment(aes_string(x="source_prin_graph_dim_1", y="source_prin_graph_dim_2", xend="target_prin_graph_dim_1", yend="target_prin_graph_dim_2"), size=cell_link_size, linetype="solid", na.rm=TRUE, data=edge_df)
+    g <- g + geom_segment(aes(x=source_prin_graph_dim_1, y=source_prin_graph_dim_2, xend=target_prin_graph_dim_1, yend=target_prin_graph_dim_2), linewidth=cell_link_size, linetype="solid", na.rm=TRUE, data=edge_df)
   }
   
   # FIXME: setting size here overrides the marker expression funtionality. 
   # Don't do it!
   if (is.null(markers_exprs) == FALSE && nrow(markers_exprs) > 0){
-    if(class(data_df[, color_by]) == 'numeric') {
-      g <- g + geom_jitter(aes_string(color = paste0("log10(", color_by, " + 0.1)")), size=I(cell_size), na.rm = TRUE, height=5) + 
+    if(is.numeric(data_df[[color_by]])) {
+      g <- g + geom_jitter(aes(color = .data[[".monocle_color_by"]]), size=I(cell_size), na.rm = TRUE, height=5) + 
                              scale_color_viridis(name = paste0("log10(", color_by, ")"), ...)
     } else {
-      g <- g + geom_jitter(aes_string(color = color_by), size=I(cell_size), na.rm = TRUE, height=5) 
+      g <- g + geom_jitter(aes(color = .data[[color_by]]), size=I(cell_size), na.rm = TRUE, height=5) 
     }
   }else {
-    if(class(data_df[, color_by]) == 'numeric') {
-      g <- g + geom_jitter(aes_string(color = paste0("log10(", color_by, " + 0.1)")), size=I(cell_size), na.rm = TRUE, height=5) + 
+    if(is.numeric(data_df[[color_by]])) {
+      g <- g + geom_jitter(aes(color = .data[[".monocle_color_by"]]), size=I(cell_size), na.rm = TRUE, height=5) + 
         scale_color_viridis(name = paste0("log10(", color_by, " + 0.1)"), ...)
     } else {
-      g <- g + geom_jitter(aes_string(color = color_by), size=I(cell_size), na.rm = TRUE, height=5)
+      g <- g + geom_jitter(aes(color = .data[[color_by]]), size=I(cell_size), na.rm = TRUE, height=5)
     }
   }
 
@@ -2365,9 +2378,9 @@ plot_complex_cell_trajectory <- function(cds,
     branch_point_df$branch_point_idx <- match(branch_point_df$sample_name, mst_branch_nodes)
     branch_point_df <- branch_point_df[!duplicated(branch_point_df$branch_point_idx), ]
     
-    g <- g + geom_point(aes_string(x="source_prin_graph_dim_1", y="source_prin_graph_dim_2"), 
+    g <- g + geom_point(aes(x=source_prin_graph_dim_1, y=source_prin_graph_dim_2), 
                         size=2 * cell_size, na.rm=TRUE, data=branch_point_df) +
-      geom_text(aes_string(x="source_prin_graph_dim_1", y="source_prin_graph_dim_2", label="branch_point_idx"), 
+      geom_text(aes(x=source_prin_graph_dim_1, y=source_prin_graph_dim_2, label=branch_point_idx), 
                 size=1.5 * cell_size, color="white", na.rm=TRUE, data=branch_point_df)
   }
   if (show_cell_names){
@@ -2833,7 +2846,7 @@ plot_multiple_branches_pseudotime <- function(cds,
     #                       color = "black", linetype = "longdash")
     # }
     if (is.null(color_by) == FALSE) {
-        q <- q + geom_line(aes_string(color = color_by), size = I(cell_size))
+        q <- q + geom_line(aes(color = .data[[color_by]]), linewidth = I(cell_size))
     }
     #if (is.null(reducedModelFormulaStr) == FALSE)
     q <- q + facet_wrap(~feature_label, nrow = nrow, ncol = ncol, scales = "free_y") #+ scale_y_log10() 
