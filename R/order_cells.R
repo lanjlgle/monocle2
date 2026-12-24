@@ -1692,17 +1692,22 @@ build_2d_mst <- function(coords, add_min_dist = TRUE) {
       mst_unique <- make_mst(cbind(ord[-length(ord)], ord[-1]))
     } else {
       if (requireNamespace("geometry", quietly = TRUE)) {
+        # QJ joggles degenerate (collinear/near-duplicate) points so that
+        # qhull keeps every point in the triangulation.
         mst_unique <- make_mst(tri_to_edges(
-          tryCatch(geometry::delaunayn(U), error = function(e) NULL)))
+          suppressWarnings(tryCatch(geometry::delaunayn(U, options = "QJ"),
+                                    error = function(e) NULL))))
         if (is.null(mst_unique)) {
           mst_unique <- make_mst(tri_to_edges(
-            tryCatch(geometry::delaunayn(U, options = "QJ"),
-                     error = function(e) NULL)))
+            suppressWarnings(tryCatch(
+              geometry::delaunayn(U, options = "Qt Qc Qz Qbb"),
+              error = function(e) NULL))))
         }
       }
       if (is.null(mst_unique) && requireNamespace("deldir", quietly = TRUE)) {
-        dd <- tryCatch(deldir::deldir(U[, 1], U[, 2], suppressMsge = TRUE),
-                       error = function(e) NULL)
+        dd <- suppressWarnings(tryCatch(
+          deldir::deldir(U[, 1], U[, 2], suppressMsge = TRUE),
+          error = function(e) NULL))
         if (!is.null(dd) && !is.null(dd$delsgs) && nrow(dd$delsgs) > 0) {
           a <- pmin(dd$delsgs$ind1, dd$delsgs$ind2)
           b <- pmax(dd$delsgs$ind1, dd$delsgs$ind2)

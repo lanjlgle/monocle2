@@ -109,7 +109,8 @@
 
 ### 大规模数据 orderCells 溢出/内存修复（2026-12-24）
 - **问题**：90,346 cells 时 `orderCells` 在 `project2MST` 的 `as.matrix(dist(t(P)))` 报 `In size * size : 整数上溢产生了NA` / `seq.int(): 'to' must be a finite number`；R 4.5 的 `as.matrix.dist` 用 `Size * Size` 整数乘法（n > 46340 溢出），且原实现会构造 n×n 距离矩阵与完全图 MST，90k 细胞内存不可行。
-- **新增 `build_2d_mst(coords, add_min_dist)`**（`R/order_cells.R`）：对 2D 投影点去重后用 `geometry::delaunayn`（缺失时依次回退 `deldir`、kNN）构建 Delaunay 边并求 igraph MST；重复点用「最小正值距离」连到代表点；共线/全同/两点均有专门处理；不构造 n×n 矩阵。
+- **新增 `build_2d_mst(coords, add_min_dist)`**（`R/order_cells.R`）：对 2D 投影点去重后用 `geometry::delaunayn(U, options="QJ")`（joggle 处理共线/近重复点，缺失时回退 `Qt Qc Qz Qbb`、`deldir`、kNN）构建 Delaunay 边并求 igraph MST；重复点用「最小正值距离」连到代表点；共线/全同/两点均有专门处理；不构造 n×n 矩阵。退化/近重复点数据与暴力 MST 权重误差 <1e-12，且不再出现 `points missing from triangulation` 警告。
+- 备注：`reduceDimension(method="DDRTree")` 内部 kmeans 可能输出 `Quick-TRANSfer stage steps exceeded maximum` 警告（DDRTree 内部，无害）。
   - `DESCRIPTION` Suggests 增加 `geometry`、`deldir`；`rpy_v6` 增补复制 `geometry`、`magic`、`lpSolve`、`linprog`。
 - **`project2MST`**：`nrow(P)==2 && ncol(P) > getOption("monocle.large_mst_threshold", 10000)` 时走 `build_2d_mst` 快路径（不写 n×n `cellPairwiseDistances`）；小数据保持原路径。
 - **`extract_ddrtree_ordering`**：优先用 MST 边权重（`E(dp_mst)$weight`）替代 `cellPairwiseDistances` 矩阵查表；节点数取顶点数；循环按顶点 id 索引，避免大数据按名字索引过慢。
